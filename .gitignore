@@ -1,0 +1,18 @@
+# 주문 원본과 출력 파일은 커밋하지 않습니다.
+*.xlsx
+!template.xlsx
+*.xls
+*.csv
+*.tsv
+*.zip
+*.bak
+*.url
+*.lnk
+node_modules/
+Downloads/
+outputs/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
