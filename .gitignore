@@ -11,6 +11,8 @@
 node_modules/
 Downloads/
 outputs/
+uploads/
+__pycache__/
 .env
 .env.*
 !.env.example
