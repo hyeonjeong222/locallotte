@@ -23,22 +23,23 @@
   <div class="brand"><span class="brand-icon" aria-hidden="true">▦</span><span>송장 작업실<small>매일의 발송을 간편하게</small></span></div>
   <div class="workspace">작업 선택</div>
   <nav class="workspace-nav" aria-label="작업 선택">
-    <a class="nav is-active" href="#orders" data-workspace="orders" aria-current="page"><span class="nav-number">01</span><span>주문 파일 변환<small>쇼핑몰 주문 → 롯데 접수</small></span></a>
-    <a class="nav" href="#tracking" data-workspace="tracking"><span class="nav-number">02</span><span>송장 파일 변환<small>롯데 송장 → 쇼핑몰 발송</small></span></a>
+    <a class="nav is-active" href="#orders" data-workspace="orders" aria-current="page"><span class="nav-number">01</span><span>송장출력 파일접수<small>쇼핑몰 주문 → 롯데 접수</small></span></a>
+    <a class="nav" href="#tracking" data-workspace="tracking"><span class="nav-number">02</span><span>송장입력 파일 변환<small>롯데 송장 → 쇼핑몰 발송</small></span></a>
   </nav>
   <div class="sidefoot"><span class="local-dot"></span> 내 컴퓨터에서 처리<small>파일은 새로고침하면 초기화됩니다.</small></div>
 </aside>
 <main id="main-content" tabindex="-1">
-  <header><span>송장 작업실 <span aria-hidden="true">/</span> <b id="workspace-title">주문 파일 변환</b></span><a class="help-link" href="#temporary-help">문제 파일 전달</a></header>
+  <header><span>송장 작업실 <span aria-hidden="true">/</span> <b id="workspace-title">송장출력 파일접수</b></span><a class="help-link" href="#temporary-help">문제 파일 전달</a></header>
   <div class="session-note"><span aria-hidden="true">i</span><p><strong>새로고침하면 등록한 파일이 지워져요.</strong> 작업을 마친 뒤 결과를 다운로드해 주세요. 컴퓨터의 원본 파일은 그대로 유지됩니다.</p></div>
   <div id="workspace-orders" data-workspace-panel="orders" role="region" aria-labelledby="orders-heading">
-    <section class="intro"><div class="eyebrow">롯데택배 접수 준비</div><h1 id="orders-heading">주문 파일 변환</h1><p>쇼핑몰 주문 파일을 올리면 롯데 접수용 엑셀 하나로 모아드려요.</p></section>
+    <section class="intro"><div class="eyebrow">롯데택배 접수 준비</div><h1 id="orders-heading">송장출력 파일접수</h1><p>쇼핑몰 주문 파일을 올리면 롯데 접수용 엑셀 하나로 모아드려요.</p></section>
     <div class="workflow-summary" aria-label="주문 작업 현황" aria-live="polite">
       <div><span>등록한 쇼핑몰</span><strong id="orders-file-count">0 / 3</strong></div>
       <div><span>변환할 주문</span><strong id="orders-row-count">0건</strong></div>
       <div class="next-action"><span>다음 할 일</span><strong id="orders-next">주문 파일을 등록해 주세요</strong></div>
     </div>
     <section aria-labelledby="order-upload-heading"><div class="step"><b>1</b><h2 id="order-upload-heading">쇼핑몰 주문 파일 등록</h2><span>필요한 쇼핑몰만 등록하세요</span></div><div id="uploads" class="cards"></div></section>
+    <p id="order-input-help" class="download-help">배송 정보가 포함된 2번용 파일도 사용할 수 있습니다. 주문번호·이름만 있는 파일은 배송 정보가 포함된 전체 주문 파일로 등록해 주세요.</p>
     <div id="message" role="status" aria-live="polite"></div>
     <section id="mapping" aria-label="주문 열 연결 확인"></section>
     <section class="result" id="order-result" aria-labelledby="order-result-heading">
@@ -49,7 +50,7 @@
     <details class="usage-notes"><summary>주문 변환은 이렇게 처리해요</summary><div class="notes"><div><b>롯데 고정 양식</b><p>9개 열과 원본 양식을 유지합니다.</p></div><div><b>주문 내용 그대로</b><p>원본 순서·중복·빈칸을 유지합니다. 합포장은 롯데 접수 화면에서 설정합니다.</p></div><div><b>배송메시지도 함께</b><p>네이버·쿠팡의 배송메세지, 에이블리의 배송 메모를 가져옵니다.</p></div></div></details>
   </div>
   <div id="workspace-tracking" data-workspace-panel="tracking" role="region" aria-labelledby="tracking-heading" hidden>
-    <section class="intro"><div class="eyebrow">쇼핑몰 발송 처리</div><h1 id="tracking-heading">송장 파일 변환</h1><p>통합 송장과 쇼핑몰별 파일을 올리고, 검증을 마친 발송 파일을 받으세요.</p></section>
+    <section class="intro"><div class="eyebrow">쇼핑몰 발송 처리</div><h1 id="tracking-heading">송장입력 파일 변환</h1><p>통합 송장과 쇼핑몰별 파일을 올리고, 검증을 마친 발송 파일을 받으세요.</p></section>
     <div class="workflow-summary" aria-label="송장 작업 현황" aria-live="polite">
       <div><span>통합 송장</span><strong id="tracking-total">등록 전</strong></div>
       <div><span>다운로드 가능</span><strong id="tracking-ready">0개 쇼핑몰</strong></div>

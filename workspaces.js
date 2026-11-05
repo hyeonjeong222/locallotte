@@ -20,7 +20,7 @@
       if (chosen) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
-    document.getElementById('workspace-title').textContent = active === 'tracking' ? '송장 파일 변환' : '주문 파일 변환';
+    document.getElementById('workspace-title').textContent = active === 'tracking' ? '송장입력 파일 변환' : '송장출력 파일접수';
   }
   window.addEventListener('hashchange', () => { showWorkspace(); window.scrollTo(0, 0); });
   showWorkspace();
@@ -452,8 +452,8 @@
     '작업 화면으로 바로가기': 'Skip to workspace',
     '매일의 발송을 간편하게': 'Make everyday shipping easier',
     '작업 선택': 'Choose a task',
-    '주문 파일 변환': 'Convert order files',
-    '송장 파일 변환': 'Convert tracking files',
+    '송장출력 파일접수': 'Upload files for shipping labels',
+    '송장입력 파일 변환': 'Convert tracking number files',
     '문제 파일 전달': 'Send a file for support',
     '내 컴퓨터에서 처리': 'Processed on this computer',
     '파일은 새로고침하면 초기화됩니다.': 'Refreshing clears uploaded files.',
@@ -466,6 +466,8 @@
     '변환할 주문': 'Orders to convert',
     '다음 할 일': 'Next step',
     '주문 파일을 등록해 주세요': 'Upload your order files',
+    '배송 정보가 포함된 2번용 파일도 사용할 수 있습니다. 주문번호·이름만 있는 파일은 배송 정보가 포함된 전체 주문 파일로 등록해 주세요.': 'Step 2 files can also be used if they include shipping details. If your file contains only order IDs and names, upload the full order file with shipping details.',
+    '1번 택배 접수에 필요한 배송 정보가 없거나 열을 구분할 수 없습니다. 아래 열 연결을 확인하고, 주문번호와 이름만 있는 파일이라면 배송 정보가 포함된 전체 주문 파일을 등록해 주세요.': 'Shipping details are missing or column mapping is ambiguous. Check the mapping below. If your file only contains order IDs and names, upload the full order file with shipping details.',
     '열 연결을 확인해 주세요': 'Check the column mapping',
     '미리보기 확인 후 다운로드하세요': 'Review the preview, then download',
     '쇼핑몰 주문 파일 등록': 'Upload marketplace orders',
@@ -588,6 +590,7 @@
     'CSV 따옴표 형식이 올바르지 않습니다.': 'Invalid CSV quotation marks. Export the CSV again.',
     '엑셀 내부 형식을 읽을 수 없습니다.': 'Cannot read the Excel file structure. Check the workbook format.',
     '주문 데이터가 있는 시트가 없습니다.': 'No worksheet containing order data was found.',
+    '안내 시트를 제외한 주문 데이터 시트가 없습니다.': 'No order data worksheet was found outside the instruction sheet.',
     '.xlsx 또는 .csv 파일을 사용해 주세요. 네이버 암호 파일은 자동으로 해제합니다.': 'Use an .xlsx or .csv file. Naver files are unlocked automatically.',
     '이 파일은 암호가 설정되어 있습니다. 네이버 파일 등록란을 확인해 주세요.': 'This file is password protected. Use the Naver upload area for Naver files.',
     '네이버 파일을 기본 비밀번호 0000으로 열지 못했습니다. 비밀번호와 .xlsx 형식을 확인해 주세요.': 'Could not unlock the Naver file with password 0000. Check the password and .xlsx format.',
@@ -624,6 +627,7 @@
     [/^(네이버|쿠팡|에이블리) · 열 연결 확인/, m => `${marketNames[m[1]]} · Review column mapping`],
     [/^\d+건 · 원본 순서·중복·빈 값 그대로 복사/, () => 'Original order, duplicates, and blank values preserved'],
     [/^지정 열을 찾을 수 없습니다: (.+)$/, m => 'Required columns are missing: ' + m[1].split(' / ').map(s => s.replace(/^(네이버|쿠팡|에이블리): /, (_, market) => marketNames[market] + ': ')).join(' / ')],
+    [/^1번 택배 접수에 필요한 열을 확인해 주세요: /, () => 'Check missing or ambiguous shipping columns in the mapping above. Upload a full order file if shipping details are absent.'],
     [/^.+ · 새로고침하면 삭제됨$/, () => 'Cleared on refresh'],
     [/^브라우저에 파일을 등록했습니다\. 새로고침하면 삭제됩니다\. (.+)$/, m => 'Uploaded to this browser; cleared on refresh. ' + (m[1].includes('쇼핑몰 →') ? 'Sorted by marketplace and recipient name.' : m[1].includes('미리보기') ? 'You can now review the preview.' : translate(m[1]) || 'Check the file details below.')],
     [/^.+ 검증을 통과한 (네이버|쿠팡|에이블리) 파일 (\d+)건을 다운로드했습니다\.$/, m => `Downloaded ${m[2]} verified ${marketNames[m[1]]} records.`],
@@ -683,9 +687,11 @@
     document.querySelectorAll(selector).forEach(element => {
       const source = sourceText(element);
       let english = translate(source);
-      if (element.matches('.nav > span:last-child')) english = element.closest('[data-workspace]').dataset.workspace === 'orders' ? 'Orders → Lotte shipping' : 'Tracking → Marketplaces';
+      if (element.matches('.nav > span:last-child')) english = element.closest('[data-workspace]').dataset.workspace === 'orders' ? 'Upload files for shipping labels' : 'Convert tracking number files';
       if (element.matches('.sidefoot')) english = 'Processed locally · Cleared on refresh';
       if (element.matches('.drop')) english = 'Choose a file or drag it here';
+      if (element.id === 'drop0' || element.id === 'drop1') english = 'Choose or drop an order or shipment file (.xlsx / .csv)';
+      if (element.id === 'drop2') english = 'Choose or drop an Ably order or shipment management file';
       let caption = element.querySelector(':scope > .en-caption');
       if (!english) { caption?.remove(); return; }
       if (!caption) {
