@@ -61,7 +61,48 @@ for (const adapter of adapters) {
     assert.throws(() => build(source, orders(['김', '김'])), /건수가 부족/);
     assert.throws(() => build(source, orders(['없는이름'])), /수취인명/);
     assert.throws(() => build([['', market, '김'], ['002', market, '김']], orders(['김'])), /비어/);
-    assert.throws(() => build([['001', market, '김 ']], orders(['김'])), /수취인명/);
+    assert.throws(() => build([['001', market, '김 테스트']], orders(['김테스트'])), /수취인명/);
     assert.equal(build([['001', market, '김'], ['001', market, '김'], ['extra', market, '김']], orders(['김', '김'])).length, 2);
+  });
+
+  test(market + ': matches only boundary whitespace while preserving original names, duplicate order and source data', () => {
+    const source = [
+      ['wrong-market', '다른몰', '김테스트'],
+      ['000000000003', market, '\t김테스트'],
+      ['000000000002', market, '박테스트\u00a0'],
+      ['000000000001', market, '김테스트 '],
+      ['surplus', market, '김테스트']
+    ];
+    const input = orders(['\u00a0박테스트\r\n', '김테스트 ', ' 김테스트']);
+    const before = structuredClone({ source, input });
+    const result = build(source, input);
+    assert.deepEqual(result.map(row => [row[nameColumn], row[trackingColumn]]), [
+      ['김테스트 ', '000000000003'], [' 김테스트', '000000000001'], ['\u00a0박테스트\r\n', '000000000002']
+    ]);
+    assert.equal(validate(source, input, result).trackingPairs, 3);
+    assert.deepEqual({ source, input }, before);
+
+    // Matching tolerates boundary whitespace, but output must still retain
+    // the exact order-file name and the selected source tracking number.
+    const renamed = structuredClone(result);
+    renamed[0][nameColumn] = renamed[0][nameColumn].trim();
+    assert.throws(() => validate(source, input, renamed), /검증/);
+    const changed = structuredClone(result);
+    changed[0][trackingColumn] = 'surplus';
+    assert.throws(() => validate(source, input, changed), /검증/);
+    const swapped = structuredClone(result);
+    [swapped[0][trackingColumn], swapped[1][trackingColumn]] = [swapped[1][trackingColumn], swapped[0][trackingColumn]];
+    assert.throws(() => validate(source, input, swapped), /검증/);
+  });
+
+  test(market + ': whitespace handling cannot invent matches, reuse tracking rows or skip blank tracking numbers', () => {
+    assert.throws(() => build([['001', market, ' 김테스트 ']], orders(['김테스트', '김테스트 '])), /건수가 부족/);
+    assert.throws(() => build([['001', '다른몰', ' 김테스트 ']], orders(['김테스트'])), /건수가 부족/);
+    assert.throws(() => build([['', market, ' 김테스트 '], ['002', market, '김테스트']], orders(['김테스트'])), /비어/);
+    for (const differentName of ['김 테스트', '김테스투', '김테스트\u200b']) {
+      assert.throws(() => build([['001', market, differentName]], orders(['김테스트'])), /수취인명/);
+    }
+    assert.throws(() => build([['001', market, ' \t']], orders(['김테스트'])), /수취인명/);
+    assert.throws(() => build([['001', market, ' \t']], orders([' \t'])), /비어|빈/);
   });
 }

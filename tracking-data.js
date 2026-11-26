@@ -2,6 +2,8 @@
 (() => {
   const required = ['운송장번호', '쇼핑몰', '수하인명'];
   const normalize = value => String(value ?? '').replace(/\s/g, '');
+  // Match boundary whitespace only; keep the original names in every output.
+  const recipientKey = value => String(value ?? '').trim();
   const collator = new Intl.Collator('ko', { usage: 'sort', numeric: false });
   const naverDefaults = Object.freeze({ '배송방법': '택배,등기,소포', '택배사': '롯데택배' });
 
@@ -84,7 +86,7 @@
       throw Error('쿠팡 건수가 다릅니다. 주문 ' + orders.length + '건 / 송장 ' + tracking.length + '건 / 결과 ' + result.length + '건');
     }
     verifyPairs(orders, result.map(row => coupangOrderColumns.map(column => row[column] ?? '')), '쿠팡 주문 정보–수취인이름');
-    verifyPairs(tracking.map(row => [row[0], row[2]]), result.map(row => [row[4], row[26]]), '쿠팡 송장번호–수취인이름');
+    verifyTrackingPairs(tracking.map(row => [row[0], row[2]]), result.map(row => [row[4], row[26]]), '쿠팡 송장번호–수취인이름');
     const sortedTracking = sortByName(tracking, 2);
     result.forEach((row, index) => {
       if (coupangOrderColumns.some((column, key) => (row[column] ?? '') !== sortedOrders[index][key]) || row[4] !== sortedTracking[index][0]) {
@@ -147,16 +149,17 @@
 
   // Step 2 defines the output rows. Consume matching tracking rows once each,
   // retaining the original order for equal names; surplus rows are unused.
-  // Keep exact name matching, as in the original pair validation.
+  // Ignore boundary whitespace in keys, never internal spaces or other spelling.
   function trackingForOrders(sourceRows, market, names) {
     const groups = new Map();
     sourceRows.forEach(row => {
       if (row[1].trim() !== market) return;
-      if (!groups.has(row[2])) groups.set(row[2], { rows: [], used: 0 });
-      groups.get(row[2]).rows.push(row);
+      const key = recipientKey(row[2]);
+      if (!groups.has(key)) groups.set(key, { rows: [], used: 0 });
+      groups.get(key).rows.push(row);
     });
     return names.map(name => {
-      const group = groups.get(name);
+      const group = groups.get(recipientKey(name));
       if (!group || group.used >= group.rows.length) {
         throw Error(market + ' 송장번호–수취인명 검증 실패: 2번 주문에 필요한 송장 건수가 부족합니다. 수취인명: ' + name);
       }
@@ -180,6 +183,11 @@
     if ([...counts.values()].some(count => count !== 0)) throw Error(label + ' 검증 실패: 원본의 일부 행이 누락되었습니다.');
   }
 
+  function verifyTrackingPairs(expected, actual, label) {
+    const keys = pairs => pairs.map(([tracking, name]) => [tracking, recipientKey(name)]);
+    verifyPairs(keys(expected), keys(actual), label);
+  }
+
   function validateNaver(sourceRows, orders, result) {
     const sortedOrders = sortByName(orders, 1);
     const tracking = trackingForOrders(sourceRows, '네이버', sortedOrders.map(row => row[1]));
@@ -190,7 +198,7 @@
       throw Error('네이버 건수가 다릅니다. 주문 ' + orders.length + '건 / 송장 ' + tracking.length + '건 / 결과 ' + result.length + '건');
     }
     verifyPairs(orders.map(row => [row[0], row[1]]), result.map(row => [row[0], row[4]]), '상품주문번호–수취인명');
-    verifyPairs(tracking.map(row => [row[0], row[2]]), result.map(row => [row[3], row[4]]), '송장번호–수취인명');
+    verifyTrackingPairs(tracking.map(row => [row[0], row[2]]), result.map(row => [row[3], row[4]]), '송장번호–수취인명');
     const sortedTracking = sortByName(tracking, 2);
     result.forEach((row, index) => {
       if (row[0] !== sortedOrders[index][0] || row[4] !== sortedOrders[index][1] || row[3] !== sortedTracking[index][0]) {
@@ -243,7 +251,7 @@
       }
       if (row[model.trackingColumn] !== tracking[index][0]) throw Error('에이블리 송장 순서 검증에 실패했습니다.');
     });
-    verifyPairs(tracking.map(row => [row[0], row[2]]), result.map(row => [row[model.trackingColumn], row[model.nameColumn]]), '에이블리 송장번호–수취인명');
+    verifyTrackingPairs(tracking.map(row => [row[0], row[2]]), result.map(row => [row[model.trackingColumn], row[model.nameColumn]]), '에이블리 송장번호–수취인명');
     return { rows: result.length, orderRows: result.length, trackingPairs: result.length };
   }
 

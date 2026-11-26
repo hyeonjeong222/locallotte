@@ -526,6 +526,7 @@
     '등록하면 자동으로 검증합니다': 'Files are checked automatically after upload',
     '2번에 등록한 주문만 출력합니다. 통합 송장이 더 많으면 같은 쇼핑몰·수취인명의 송장만 순서대로 사용하고 나머지는 제외합니다.': 'Only orders uploaded in step 2 are exported. Matching tracking rows are used in order by marketplace and recipient name; surplus rows are excluded.',
     '같은 이름은 각 원본의 순서를 유지하며, 2번 주문 수만큼 앞에서부터 사용합니다.': 'Tied names keep their original order. Use the first matching tracking rows, up to the number of orders in step 2.',
+    '송장 연결 시 이름 앞뒤 공백만 제외해 비교하며, 출력 파일의 이름은 원본 그대로 유지합니다.': 'Matching ignores leading and trailing whitespace in recipient names. Output names stay exactly as provided.',
     '출력 양식: 스마트스토어 발송처리.xlsx': 'Output: Naver Smartstore shipping template',
     '출력 양식: formV4.xlsx': 'Output template: formV4.xlsx',
     '등록한 발송 관리 파일 그대로 출력': 'Output keeps your uploaded Ably workbook',

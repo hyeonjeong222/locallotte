@@ -82,7 +82,7 @@ test('Naver pastes sorted tracking rows in stable order for duplicate names', ()
 test('Naver validation rejects mismatched counts, names, blank identifiers and ambiguous headers', () => {
   assert.throws(()=>naverResult([['1','네이버','김']],[['a','김'],['b','김']]),/건수가/);
   assert.throws(()=>naverResult([['1','네이버','박']],[['a','김']]),/송장번호–수취인명/);
-  assert.throws(()=>naverResult([['1','네이버','김 ']],[['a','김']]),/송장번호–수취인명/);
+  assert.throws(()=>naverResult([['1','네이버','김 테스트']],[['a','김테스트']]),/송장번호–수취인명/);
   assert.throws(()=>naverResult([['','네이버','김']],[['a','김']]),/비어/);
   assert.throws(()=>naverOrders([{name:'a',rows:[['상품주문번호','수취인명'],['','김']]}]),/빈 주문/);
   assert.throws(()=>naverOrders([{name:'a',rows:[['상품주문번호','수취인명'],['상품주문번호','수취인명']]}]),/여러 개/);
