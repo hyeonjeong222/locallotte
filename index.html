@@ -76,7 +76,7 @@
   <!-- Temporary review uploader: remove this section and temporary-upload.js after setup. -->
   <details id="temporary-help" class="temporary-upload">
     <summary><span>문제 파일 전달 <small>채팅 확인용 임시 등록기</small></span><span class="support-label">필요할 때만 사용</span></summary>
-    <div class="temporary-content"><p>오류가 난 파일을 등록한 뒤 채팅에 알려주세요. 변환용 파일 등록과 별개이며, 한 번에 1개씩 전달할 수 있습니다.</p><p><strong>확인이 끝날 때까지 새로고침하지 마세요.</strong> 새로고침하면 임시 복사본이 삭제됩니다.</p><div class="temporary-actions"><button id="temporary-choose" type="button" disabled>임시 파일 등록</button><button id="temporary-remove" class="textbtn" type="button" hidden>임시 파일 삭제</button></div><input id="temporary-input" type="file" accept=".xlsx,.xls,.csv" aria-label="채팅 확인용 임시 파일" hidden><p id="temporary-status" role="status" aria-live="polite">임시 등록기를 준비하고 있습니다…</p></div>
+    <div class="temporary-content"><p>통합 송장과 주문 파일 등 여러 파일을 함께 등록한 뒤 채팅에 알려주세요. 이어서 추가해도 먼저 등록한 파일은 유지됩니다. 변환용 파일 등록과는 별개입니다.</p><p>최대 20개 · 파일당 30MB · 합계 200MB</p><p><strong>확인이 끝날 때까지 새로고침하지 마세요.</strong> 새로고침하면 임시 복사본이 모두 삭제됩니다.</p><div class="temporary-actions"><button id="temporary-choose" type="button" disabled>임시 파일 등록</button><button id="temporary-remove" class="textbtn" type="button" hidden>임시 파일 전체 삭제</button></div><input id="temporary-input" type="file" accept=".xlsx,.xls,.csv" aria-label="채팅 확인용 임시 파일" multiple hidden><ul id="temporary-list" aria-label="등록한 임시 파일"></ul><p id="temporary-status" role="status" aria-live="polite">임시 등록기를 준비하고 있습니다…</p></div>
   </details>
   <footer><span>송장 작업실</span><span>내 컴퓨터에서 안전하게 · 원본 파일 유지</span></footer>
 </main>

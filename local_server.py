@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parent
 APP_ID = "locallotte-tracking-workspace"
 SLOTS = {"temporary"}
 MAX_BYTES = 30 * 1024 * 1024
+MAX_FILES = 20
+MAX_TOTAL_BYTES = 200 * 1024 * 1024
 ASSETS = {"index.html", "style.css", "workspaces.css", "app.js", "workspaces.js",
           "tracking-data.js", "temporary-upload.js", "naver-template.xlsx", "naver-template-data.js", "coupang-template-data.js", "jszip.min.js", "xlsx-populate.min.js", "decrypt.js", "template-data.js"}
 
@@ -77,11 +80,36 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def metadata(self, slot):
-        path = self.server.storage / f"{slot}.json"
+    def temporary_files(self):
+        path = self.server.storage / "temporary.json"
         if not path.exists():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
+            return []
+        value = json.loads(path.read_text(encoding="utf-8"))
+        # Read the previous single-file format without discarding its upload.
+        records = value.get("files", []) if "files" in value else [value]
+        for record in records:
+            record.setdefault("id", Path(record["storedName"]).stem.removeprefix("temporary-"))
+        return records
+
+    def save_temporary_files(self, records):
+        path = self.server.storage / "temporary.json"
+        if not records:
+            path.unlink(missing_ok=True)
+            return
+        temp = self.server.storage / "temporary.json.tmp"
+        temp.write_text(json.dumps({"files": records}, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp, path)
+
+    def temporary_path(self, stored_name):
+        root = self.server.storage.resolve()
+        path = root / stored_name
+        if Path(stored_name).name != stored_name or path.is_symlink() or not path.resolve().is_relative_to(root):
+            raise ValueError("Upload storage contains an unsafe path")
+        return path
+
+    def temporary_id(self, path):
+        match = re.fullmatch(r"/api/tracking-files/temporary(?:/([0-9a-f]{32}))?", path)
+        return (match.group(1) or "latest") if match else None
 
     def current_session(self):
         if not self.server.session or self.headers.get("X-Workspace-Session") != self.server.session:
@@ -97,20 +125,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         if path == "/api/status":
-            return self.send_json(200, {"app": APP_ID, "workspace": str(ROOT), "version": 2})
+            return self.send_json(200, {"app": APP_ID, "workspace": str(ROOT), "version": 3})
         if path == "/api/tracking-files":
             with self.server.lock:
-                records = {slot: self.metadata(slot) for slot in sorted(SLOTS)}
-            return self.send_json(200, records)
+                records = self.temporary_files()
+            return self.send_json(200, {"temporary": records[-1] if records else None, "temporaryFiles": records})
         if path.startswith("/api/tracking-files/"):
-            slot = path.rsplit("/", 1)[-1]
-            if slot not in SLOTS:
+            file_id = self.temporary_id(path)
+            if file_id is None:
                 return self.send_json(404, {"error": "파일 구분을 찾을 수 없습니다."})
             with self.server.lock:
-                meta = self.metadata(slot)
+                records = self.temporary_files()
+                meta = (records[-1] if records else None) if file_id == "latest" else next((r for r in records if r["id"] == file_id), None)
                 if not meta:
                     return self.send_json(404, {"error": "등록된 파일이 없습니다."})
-                data = (self.server.storage / meta["storedName"]).read_bytes()
+                data = self.temporary_path(meta["storedName"]).read_bytes()
             return self.send_bytes(200, data, "application/octet-stream")
         name = "index.html" if path == "/" else path.lstrip("/")
         if name not in ASSETS:
@@ -149,35 +178,44 @@ class Handler(BaseHTTPRequestHandler):
         if len(body) != size:
             return self.send_json(400, {"error": "파일 전송이 완료되지 않았습니다."})
         # Write a new version first; the metadata is the atomic pointer to it.
-        stored_name = f"{slot}-{uuid.uuid4().hex}{extension}"
-        record = {"name": name, "size": size, "storedName": stored_name}
+        file_id = uuid.uuid4().hex
+        stored_name = f"{slot}-{file_id}{extension}"
+        record = {"id": file_id, "name": name, "size": size, "storedName": stored_name}
         with self.server.lock:
             # Check after reading the body so a late upload cannot survive refresh.
             if not self.current_session():
                 return
-            previous = self.metadata(slot)
-            (self.server.storage / stored_name).write_bytes(body)
-            temp = self.server.storage / f"{slot}.json.tmp"
-            temp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-            os.replace(temp, self.server.storage / f"{slot}.json")
-            if previous:
-                (self.server.storage / previous["storedName"]).unlink(missing_ok=True)
+            records = self.temporary_files()
+            if len(records) >= MAX_FILES or sum(r["size"] for r in records) + size > MAX_TOTAL_BYTES:
+                return self.send_json(413, {"error": "임시 파일은 최대 20개, 합계 200MB까지 등록할 수 있습니다. 필요 없는 파일을 삭제해 주세요."})
+            stored_path = self.temporary_path(stored_name)
+            stored_path.write_bytes(body)
+            try:
+                self.save_temporary_files([*records, record])
+            except OSError:
+                stored_path.unlink(missing_ok=True)
+                raise
         self.send_json(200, record)
 
     def do_DELETE(self):
         if not self.local_request(mutation=True):
             return
         path = urlsplit(self.path).path
-        slot = path.rsplit("/", 1)[-1]
-        if path != f"/api/tracking-files/{slot}" or slot not in SLOTS:
+        file_id = self.temporary_id(path)
+        if file_id is None:
             return self.send_json(404, {"error": "파일 구분을 찾을 수 없습니다."})
         with self.server.lock:
             if not self.current_session():
                 return
-            record = self.metadata(slot)
-            if record:
-                (self.server.storage / record["storedName"]).unlink(missing_ok=True)
-                (self.server.storage / f"{slot}.json").unlink(missing_ok=True)
+            records = self.temporary_files()
+            removed = records if file_id == "latest" else [r for r in records if r["id"] == file_id]
+            if file_id != "latest" and not removed:
+                return self.send_json(404, {"error": "등록된 파일이 없습니다."})
+            retained = [r for r in records if r not in removed]
+            paths = [self.temporary_path(r["storedName"]) for r in removed]
+            self.save_temporary_files(retained)
+            for stored_path in paths:
+                stored_path.unlink(missing_ok=True)
         self.send_json(200, {"removed": True})
 
 

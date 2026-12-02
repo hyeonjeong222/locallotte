@@ -30,7 +30,7 @@
     { slot: 'coupang', name: '쿠팡', letter: 'C', en: 'COUPANG', reader: 1 },
     { slot: 'ably', name: '에이블리', letter: 'A', en: 'ABLY', reader: 2 }
   ];
-  const state = Object.fromEntries(['source', ...markets.map(m => m.slot)].map(slot => [slot, { busy: false, file: null, sheets: [], error: '', saved: false, sheet: 0, header: 0 }]));
+  const state = Object.fromEntries(['source', ...markets.map(m => m.slot)].map(slot => [slot, { busy: false, file: null, sheets: [], error: '', saved: false, sheet: 0, header: 0, excludeMissing: false }]));
   const el = id => document.getElementById(id);
   const escape = text => String(text ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const sizeLabel = file => file.size < 1048576 ? Math.max(1, Math.ceil(file.size / 1024)) + ' KB' : (file.size / 1048576).toFixed(1) + ' MB';
@@ -49,6 +49,24 @@
     return '<div class="tablewrap ' + className + '"><table><thead><tr>' + headers.map(h => '<th>' + escape(h) + '</th>').join('') +
       '</tr></thead><tbody>' + (rows.length ? rows.map(row => '<tr>' + headers.map((_, index) => '<td>' + escape(row[index]) + '</td>').join('') + '</tr>').join('') :
         '<tr><td colspan="' + headers.length + '" class="empty">등록된 데이터가 없습니다.</td></tr>') + '</tbody></table></div>';
+  }
+
+  function resetExclusions(slot) {
+    (slot === 'source' ? markets.map(m => m.slot) : [slot]).forEach(key => { state[key].excludeMissing = false; });
+  }
+
+  function selectOrders(slot, names) {
+    const market = markets.find(m => m.slot === slot);
+    const exceptions = TrackingData.trackingSelection(sortedSource.rows, market.name, names);
+    const excludedCount = state[slot].excludeMissing ? exceptions.missing.length : 0;
+    const error = exceptions.missing.length && !state[slot].excludeMissing ?
+      '송장이 없는 주문 ' + exceptions.missing.length + '건을 확인해 주세요. 파일을 보완하거나 아래에서 제외를 선택할 수 있습니다.' :
+      !exceptions.included.length ? '연결할 수 있는 송장이 없습니다. 통합 송장 파일을 확인해 주세요.' : '';
+    return { exceptions, excludedCount, error };
+  }
+
+  function exclusionNote(result) {
+    return result.excludedCount ? ' 송장 없는 주문 ' + result.excludedCount + '건을 제외했습니다.' : '';
   }
 
   function renderSource() {
@@ -130,6 +148,36 @@
       badge.className = 'state-pill ' + status;
       badge.textContent = ready ? '다운로드 가능' : invalid ? '확인 필요' : busy ? '확인 중' : item.file ? '송장 대기' : '등록 대기';
       card.querySelector('.cardtop').append(badge);
+      if (result.exceptions?.missing.length) {
+        const section = document.createElement('div');
+        section.className = 'tracking-exceptions';
+        section.innerHTML = '<strong>송장 없는 주문 ' + result.exceptions.missing.length + '건</strong>' +
+          '<p>등록한 주문 ' + result.exceptions.total + '건 중 ' + result.exceptions.included.length + '건을 연결할 수 있습니다.</p>' +
+          '<details class="exception-list"><summary>대상 이름과 건수 확인</summary>' +
+          table(['수취인명', '송장 없는 주문'], result.exceptions.groups.map(group => [group.name, group.count + '건'])) + '</details>';
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.id = 'exclude-missing-' + market.slot;
+        checkbox.checked = item.excludeMissing;
+        checkbox.disabled = !!busy;
+        checkbox.onchange = () => {
+          item.excludeMissing = checkbox.checked;
+          inputRevision++;
+          renderTemplates();
+          el('exclude-missing-' + market.slot)?.focus();
+        };
+        const labelText = document.createElement('span');
+        labelText.textContent = '송장 없는 주문을 결과 파일에서 제외';
+        label.append(checkbox, labelText);
+        section.append(label);
+        if (item.excludeMissing) {
+          const note = document.createElement('p');
+          note.textContent = result.exceptions.missing.length + '건 제외 선택됨 · 출력 ' + result.exceptions.included.length + '건';
+          section.append(note);
+        }
+        card.querySelector('.output-waiting').after(section);
+      }
       if (ready) {
         const unused = sortedSource.rows.filter(row => row[1].trim() === market.name).length - result.rows.length;
         const scope = document.createElement('p');
@@ -185,13 +233,17 @@
     if (!item.file) return { error: '상품주문번호와 수취인명이 들어 있는 파일을 등록해 주세요.' };
     if (item.error) return { error: item.error };
     if (!sortedSource) return { error: '통합 송장 파일을 등록하고 정렬 결과를 확인해 주세요.' };
+    let selection;
     try {
-      const orders = TrackingData.naverOrders(item.sheets);
+      const originalOrders = TrackingData.naverOrders(item.sheets);
       const sourceRows = sortedSource.rows;
+      selection = selectOrders('naver', originalOrders.map(row => row[1]));
+      if (selection.error) return selection;
+      const orders = selection.exceptions.included.map(index => originalOrders[index]);
       const rows = TrackingData.naverResult(sourceRows, orders);
-      return { rows, orders, sourceRows, validation: TrackingData.validateNaver(sourceRows, orders, rows) };
+      return { ...selection, rows, orders, sourceRows, validation: TrackingData.validateNaver(sourceRows, orders, rows) };
     }
-    catch (error) { return { error: error.message }; }
+    catch (error) { return { ...selection, error: error.message }; }
   }
 
   function naverCard() {
@@ -238,7 +290,7 @@
       link.download = '스마트스토어_발송처리_' + new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date()) + '.xlsx';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      message('상품주문번호–수취인명, 송장번호–수취인명 검증을 통과한 네이버 파일 ' + result.rows.length + '건을 다운로드했습니다.');
+      message('상품주문번호–수취인명, 송장번호–수취인명 검증을 통과한 네이버 파일 ' + result.rows.length + '건을 다운로드했습니다.' + exclusionNote(result));
     } catch (error) { message(error.message, true); }
     finally { naverDownloading = false; renderTemplates(); }
   }
@@ -249,12 +301,16 @@
     if (!item.file) return { error: '쿠팡 주문 정보 파일을 등록해 주세요.' };
     if (item.error) return { error: item.error };
     if (!sortedSource) return { error: '통합 송장 파일을 등록해 주세요.' };
+    let selection;
     try {
-      const orders = TrackingData.coupangOrders(item.sheets);
+      const originalOrders = TrackingData.coupangOrders(item.sheets);
       const sourceRows = sortedSource.rows;
+      selection = selectOrders('coupang', originalOrders.map(row => row[4]));
+      if (selection.error) return selection;
+      const orders = selection.exceptions.included.map(index => originalOrders[index]);
       const rows = TrackingData.coupangResult(sourceRows, orders);
-      return { rows, orders, sourceRows, validation: TrackingData.validateCoupang(sourceRows, orders, rows) };
-    } catch (error) { return { error: error.message }; }
+      return { ...selection, rows, orders, sourceRows, validation: TrackingData.validateCoupang(sourceRows, orders, rows) };
+    } catch (error) { return { ...selection, error: error.message }; }
   }
 
   function coupangCard() {
@@ -301,7 +357,7 @@
       link.download = '쿠팡_발송처리_' + new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date()) + '.xlsx';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      message('주문 정보·송장번호·수취인이름 검증을 통과한 쿠팡 파일 ' + result.rows.length + '건을 다운로드했습니다.');
+      message('주문 정보·송장번호·수취인이름 검증을 통과한 쿠팡 파일 ' + result.rows.length + '건을 다운로드했습니다.' + exclusionNote(result));
     } catch (error) { message(error.message, true); }
     finally { coupangDownloading = false; renderTemplates(); }
   }
@@ -312,12 +368,17 @@
     if (!item.file) return { error: '에이블리 발송 관리 파일을 등록해 주세요.' };
     if (item.error) return { error: item.error };
     if (!sortedSource) return { error: '통합 송장 파일을 등록해 주세요.' };
+    let selection;
     try {
-      const model = TrackingData.ablyOrders(item.sheets);
+      const originalModel = TrackingData.ablyOrders(item.sheets);
       const sourceRows = sortedSource.rows;
+      selection = selectOrders('ably', originalModel.entries.map(entry => entry.values[originalModel.nameColumn]));
+      if (selection.error) return selection;
+      const model = { ...originalModel, entries: selection.exceptions.included.map(index => originalModel.entries[index]),
+        excludedEntries: selection.exceptions.missing.map(entry => originalModel.entries[entry.index]) };
       const result = TrackingData.ablyResult(sourceRows, model);
-      return { ...result, model, sourceRows, validation: TrackingData.validateAbly(sourceRows, model, result.rows) };
-    } catch (error) { return { error: error.message }; }
+      return { ...selection, ...result, model, sourceRows, validation: TrackingData.validateAbly(sourceRows, model, result.rows) };
+    } catch (error) { return { ...selection, error: error.message }; }
   }
 
   function ablyCard() {
@@ -357,8 +418,12 @@
       TrackingData.validateAbly(result.sourceRows, result.model, outputModel.entries.map(entry => entry.values));
       if (sheets.length !== originalSheets.length) throw Error('에이블리 시트 수 검증에 실패했습니다.');
       originalSheets.forEach((sheet, index) => {
-        const expectedRows = sheet.rows.map(row => [...row]);
-        if (sheet.name === result.model.sheetName) result.model.entries.forEach((entry, rowIndex) => { expectedRows[entry.index] = result.rows[rowIndex]; });
+        let expectedRows = sheet.rows.map(row => [...row]);
+        if (sheet.name === result.model.sheetName) {
+          result.model.entries.forEach((entry, rowIndex) => { expectedRows[entry.index] = result.rows[rowIndex]; });
+          const excluded = new Set(result.model.excludedEntries.map(entry => entry.index));
+          expectedRows = expectedRows.filter((_, rowIndex) => !excluded.has(rowIndex));
+        }
         if (sheets[index].name !== sheet.name || JSON.stringify(sheets[index].rows) !== JSON.stringify(expectedRows)) throw Error('에이블리 원본 시트·행 보존 검증에 실패했습니다.');
       });
       if (revision !== inputRevision) throw Error('검증 중 등록 파일이 변경되었습니다. 새 파일로 다시 다운로드해 주세요.');
@@ -368,7 +433,7 @@
       link.download = originalFile.name.replace(/\.xlsx$/i, '') + '_송장입력.xlsx';
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      message('원본 정보·송장번호·수취인명 검증을 통과한 에이블리 파일 ' + result.rows.length + '건을 다운로드했습니다.');
+      message('원본 정보·송장번호·수취인명 검증을 통과한 에이블리 파일 ' + result.rows.length + '건을 다운로드했습니다.' + exclusionNote(result));
     } catch (error) { message(error.message, true); }
     finally { ablyDownloading = false; renderTemplates(); }
   }
@@ -403,6 +468,7 @@
     const file = list[0];
     if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return message('엑셀(.xlsx, .xls) 또는 CSV(.csv) 파일을 선택해 주세요.', true);
     if (!file.size || file.size > 30 * 1024 * 1024) return message('내용이 있는 30MB 이하 파일을 선택해 주세요.', true);
+    resetExclusions(slot);
     state[slot].busy = true;
     inputRevision++;
     render();
@@ -418,6 +484,7 @@
 
   async function remove(slot) {
     if (state[slot].busy) return;
+    resetExclusions(slot);
     state[slot].busy = true;
     inputRevision++;
     render();
@@ -574,7 +641,17 @@
     '오류가 난 파일을 등록한 뒤 채팅에 알려주세요. 변환용 파일 등록과 별개이며, 한 번에 1개씩 전달할 수 있습니다.': 'Upload the problem file, then let us know in chat. This is separate from conversion uploads. One file at a time.',
     '확인이 끝날 때까지 새로고침하지 마세요. 새로고침하면 임시 복사본이 삭제됩니다.': 'Do not refresh until the review is complete. Refreshing deletes the temporary copy.',
     '임시 파일 등록': 'Upload support file',
-    '임시 파일 교체': 'Replace support file',
+    '임시 파일 추가': 'Add support files',
+    '임시 파일 전체 삭제': 'Delete all support files',
+    '삭제': 'Delete',
+    '통합 송장과 주문 파일 등 여러 파일을 함께 등록한 뒤 채팅에 알려주세요. 이어서 추가해도 먼저 등록한 파일은 유지됩니다. 변환용 파일 등록과는 별개입니다.': 'Upload multiple tracking and order files for review, then let us know in chat. Adding files keeps earlier uploads. Conversion uploads are separate.',
+    '최대 20개 · 파일당 30MB · 합계 200MB': 'Up to 20 files · 30 MB per file · 200 MB total',
+    '확인이 끝날 때까지 새로고침하지 마세요. 새로고침하면 임시 복사본이 모두 삭제됩니다.': 'Do not refresh until the review is complete. Refreshing deletes all temporary copies.',
+    '등록된 임시 파일이 없습니다. 여러 파일을 한꺼번에 선택하거나 이어서 추가할 수 있습니다.': 'No support files uploaded. Select multiple files together or add more later.',
+    '송장 없는 주문을 결과 파일에서 제외': 'Exclude orders without matching tracking records from the output',
+    '대상 이름과 건수 확인': 'Review affected names and counts',
+    '송장 없는 주문': 'Orders without tracking',
+    '연결할 수 있는 송장이 없습니다. 통합 송장 파일을 확인해 주세요.': 'No matching tracking records are available. Check the combined tracking file.',
     '임시 파일 삭제': 'Delete support file',
     '임시 등록기를 준비하고 있습니다…': 'Preparing the support uploader…',
     '임시 파일을 등록하고 있습니다…': 'Uploading support file…',
@@ -614,6 +691,13 @@
   }));
   const marketNames = { 네이버: 'Naver', 쿠팡: 'Coupang', 에이블리: 'Ably' };
   const rules = [
+    [/^송장 없는 주문 (\d+)건$/, m => `${m[1]} orders without matching tracking records`],
+    [/^등록한 주문 (\d+)건 중 (\d+)건을 연결할 수 있습니다\.$/, m => `${m[2]} of ${m[1]} uploaded orders can be matched.`],
+    [/^(\d+)건 제외 선택됨 · 출력 (\d+)건$/, m => `${m[1]} orders excluded · ${m[2]} output records`],
+    [/^송장이 없는 주문 (\d+)건을 확인해 주세요\./, m => `Review ${m[1]} orders without tracking. Update your files or choose to exclude these orders below.`],
+    [/^임시 파일 등록 중 (\d+) \/ (\d+)$/, m => `Uploading support file ${m[1]} of ${m[2]}`],
+    [/^(\d+)개 추가 완료 · 총 (\d+)개 등록\. (.*)$/, m => `${m[1]} files added · ${m[2]} files uploaded. ` + (m[3].startsWith('등록 실패') ? 'Some files could not be added. See the details above; successful uploads are kept.' : 'Let us know in chat. Do not refresh until review is complete.')],
+    [/^임시 파일을 삭제했습니다\. 현재 (\d+)개 등록\.$/, m => `Support files deleted · ${m[1]} files remain.`],
     [/^(\d+)건$/, m => `${m[1]} records`],
     [/^(\d+)개 쇼핑몰$/, m => `${m[1]} marketplaces`],
     [/^(\d+)개 쇼핑몰의 안내를 확인해 주세요$/, m => `Check the guidance for ${m[1]} marketplaces`],
@@ -631,7 +715,7 @@
     [/^1번 택배 접수에 필요한 열을 확인해 주세요: /, () => 'Check missing or ambiguous shipping columns in the mapping above. Upload a full order file if shipping details are absent.'],
     [/^.+ · 새로고침하면 삭제됨$/, () => 'Cleared on refresh'],
     [/^브라우저에 파일을 등록했습니다\. 새로고침하면 삭제됩니다\. (.+)$/, m => 'Uploaded to this browser; cleared on refresh. ' + (m[1].includes('쇼핑몰 →') ? 'Sorted by marketplace and recipient name.' : m[1].includes('미리보기') ? 'You can now review the preview.' : translate(m[1]) || 'Check the file details below.')],
-    [/^.+ 검증을 통과한 (네이버|쿠팡|에이블리) 파일 (\d+)건을 다운로드했습니다\.$/, m => `Downloaded ${m[2]} verified ${marketNames[m[1]]} records.`],
+    [/^.+ 검증을 통과한 (네이버|쿠팡|에이블리) 파일 (\d+)건을 다운로드했습니다\.(?: 송장 없는 주문 (\d+)건을 제외했습니다\.)?$/, m => `Downloaded ${m[2]} verified ${marketNames[m[1]]} records.` + (m[3] ? ` Excluded ${m[3]} orders without tracking.` : '')],
     [/^(네이버|쿠팡|에이블리) 건수가 다릅니다\. 주문 (\d+)건 \/ 송장 (\d+)건 \/ 결과 (\d+)건$/, m => `${marketNames[m[1]]} record counts do not match. Orders: ${m[2]}; tracking: ${m[3]}; output: ${m[4]}.`],
     [/검증 실패: 결과 (\d+)행이 원본과 일치하지 않습니다\.$/, m => `Validation failed: output row ${m[1]} does not match the original data. Check recipient names, order details, and tracking numbers.`],
     [/검증 실패: 원본의 일부 행이 누락되었습니다\.$/, () => 'Validation failed: some original rows are missing. Check the uploaded files.'],
@@ -676,6 +760,7 @@
     '.template-drop p', '.template-drop > small', '.template-file > small', '.output-waiting', '.tracking-scope-note',
     '.naver-fixed-values > strong', '.naver-fixed-values p', '.naver-fixed-values dt', '.naver-fixed-values dd',
     '.tracking-parse-error', '.download-help', '#tracking-storage-note',
+    '.tracking-exceptions > strong', '.tracking-exceptions > p', '.tracking-exceptions label > span',
     '#temporary-help > summary > span', '.temporary-content p', 'footer > span:last-child'
   ].join(',');
   function sourceText(element) {

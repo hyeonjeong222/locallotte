@@ -68,6 +68,16 @@ async function buildAblyWorkbook(buffer, model, result) {
   if (nodes(document, 'f').length || nodes(document, 'mergeCell').length || nodes(document, 'hyperlink').length || nodes(document, 'drawing').length || nodes(document, 'legacyDrawing').length || nodes(document, 'tablePart').length) {
     throw Error('에이블리 발송 관리 시트에 수식·병합·링크 등 정렬 시 별도 처리가 필요한 내용이 있습니다. 파일을 확인해 주세요.');
   }
+  const excludedEntries = model.excludedEntries || [];
+  if (excludedEntries.length && ['conditionalFormatting', 'dataValidations', 'rowBreaks', 'extLst'].some(tag => nodes(document, tag).length)) {
+    throw Error('에이블리 파일에 행 제외 시 별도 처리가 필요한 조건부 서식·유효성 검사 등이 있습니다. 파일을 확인해 주세요.');
+  }
+  if (excludedEntries.length) {
+    if (nodes(workbook, 'definedName').length) throw Error('에이블리 파일에 이름 정의가 있어 행을 자동으로 제외할 수 없습니다. 파일을 확인해 주세요.');
+    for (const entry of Object.values(zip.files).filter(entry => /^xl\/worksheets\/[^/]+\.xml$/.test(entry.name) && entry.name !== path)) {
+      if (nodes(xml(await entry.async('string')), 'f').length) throw Error('에이블리 다른 시트에 수식이 있어 행을 자동으로 제외할 수 없습니다. 파일을 확인해 주세요.');
+    }
+  }
   const replacements = model.entries.map((entry, index) => {
     const destination = originalRows[entry.index];
     const original = originalRows[result.rowOrder[index]];
@@ -94,6 +104,24 @@ async function buildAblyWorkbook(buffer, model, result) {
     return { destination, row };
   });
   replacements.forEach(({ destination, row }) => data.replaceChild(row, destination));
+  if (excludedEntries.length) {
+    const removedNumbers = excludedEntries.map(entry => {
+      const row = originalRows[entry.index];
+      if (!row || model.entries.some(kept => kept.index === entry.index)) throw Error('제외할 에이블리 주문 행 검증에 실패했습니다.');
+      const rowNumber = Number(row.getAttribute('r'));
+      row.remove();
+      return rowNumber;
+    });
+    const shifted = number => Math.max(1, number - removedNumbers.filter(removed => removed <= number).length);
+    for (const row of nodes(data, 'row')) {
+      const rowNumber = shifted(Number(row.getAttribute('r')));
+      row.setAttribute('r', rowNumber);
+      nodes(row, 'c').forEach(cell => cell.setAttribute('r', cell.getAttribute('r').replace(/\d+$/, rowNumber)));
+    }
+    for (const node of [...nodes(document, 'dimension'), ...nodes(document, 'autoFilter')]) {
+      node.setAttribute('ref', node.getAttribute('ref').replace(/(\$?[A-Z]+\$?)(\d+)/g, (_, column, row) => column + shifted(Number(row))));
+    }
+  }
   zip.file(path, new XMLSerializer().serializeToString(document));
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }

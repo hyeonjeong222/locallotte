@@ -147,6 +147,32 @@
       .map(item => item.row);
   }
 
+  // Report unavailable matches without changing orders or bypassing validation.
+  // Callers must explicitly opt in before filtering out the reported indexes.
+  function trackingSelection(sourceRows, market, names) {
+    const available = new Map();
+    sourceRows.forEach(row => {
+      if (row[1].trim() !== market) return;
+      const key = recipientKey(row[2]);
+      available.set(key, (available.get(key) || 0) + 1);
+    });
+    const included = [], missing = [];
+    const groups = new Map();
+    names.forEach((name, index) => {
+      const key = recipientKey(name);
+      if (!key) throw Error('수취인명이 비어 있습니다. 주문 파일을 확인해 주세요.');
+      const remaining = available.get(key) || 0;
+      if (remaining) {
+        available.set(key, remaining - 1);
+        included.push(index);
+      } else {
+        missing.push({ index, name });
+        groups.set(key, (groups.get(key) || 0) + 1);
+      }
+    });
+    return { included, missing, groups: [...groups].map(([name, count]) => ({ name, count })), total: names.length };
+  }
+
   // Step 2 defines the output rows. Consume matching tracking rows once each,
   // retaining the original order for equal names; surplus rows are unused.
   // Ignore boundary whitespace in keys, never internal spaces or other spelling.
@@ -267,7 +293,7 @@
     return { rows, rowOrder: entries.map(entry => entry.index) };
   }
 
-  const api = { ablyOrders, ablyResult, validateAbly, coupangHeaders, coupangWritable, coupangDefaults, coupangOrderHeaders, coupangOrders, coupangResult, validateCoupang, source, required, naverDefaults, naverPreview, naverHeaders, naverOrders, naverResult, validateNaver };
+  const api = { trackingSelection, ablyOrders, ablyResult, validateAbly, coupangHeaders, coupangWritable, coupangDefaults, coupangOrderHeaders, coupangOrders, coupangResult, validateCoupang, source, required, naverDefaults, naverPreview, naverHeaders, naverOrders, naverResult, validateNaver };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.TrackingData = api;
 })();
